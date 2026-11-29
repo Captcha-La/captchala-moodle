@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  CaptchaLa plugin icon.
+  256x256 squircle in CaptchaLa brand blue (#3B82F6) with a white shield-check
+  glyph. Mirrors the master logo from plugins/shared/icons/.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="CaptchaLa">
+    <rect x="0" y="0" width="256" height="256" rx="56" ry="56" fill="#3B82F6"/>
+    <path d="M128 48 L196 76 V128 C196 168 168 196 128 212 C88 196 60 168 60 128 V76 Z"
+          fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linejoin="round"/>
+    <path d="M96 128 L120 152 L168 100"
+          fill="none" stroke="#FFFFFF" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

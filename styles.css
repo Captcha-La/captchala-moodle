@@ -1,0 +1,11 @@
+/* Widget row on the signup and forgotten password forms: the field column
+   is a wrapping flex container, so let the widget take the full column. */
+.form-control-static.auth_captchala-row {
+    flex: 1 1 100%;
+    min-width: 0;
+}
+
+.auth_captchala-widget {
+    display: block;
+    width: 100%;
+}
