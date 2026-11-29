@@ -11,9 +11,9 @@
     ),
     'versions' => array(
         'captchala/captchala-php' => array(
-            'pretty_version' => 'v1.2.9',
-            'version' => '1.2.9.0',
-            'reference' => 'a520d0d7a050189132cdd911f8a4d122386ea203',
+            'pretty_version' => 'v1.2.10',
+            'version' => '1.2.10.0',
+            'reference' => 'a195296e7953b99e3d5a776f62e33ff208ee29c9',
             'type' => 'library',
             'install_path' => __DIR__ . '/../captchala/captchala-php',
             'aliases' => array(),
