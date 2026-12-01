@@ -55,9 +55,13 @@ accepted; with the fail keys every protected form is refused.
   `captchala_token` field and submits.
 * The plugin validates the token once with the CaptchaLa API through the
   official PHP SDK (bundled in `vendor/`) before Moodle acts on the form.
-  A failure is shown on the form.
+  A failure is shown on the form. A missing token, a made-up token and a
+  token CaptchaLa does not confirm are all refused.
+* The app key and secret are checked with CaptchaLa when they are saved;
+  keys CaptchaLa rejects are not saved.
 
-The settings hold the keys, widget mode, language and the protected forms.
+The settings hold the keys, widget mode, language, the protected forms and
+what happens when CaptchaLa cannot be used.
 With language set to `auto` the widget uses the language the Moodle page is
 shown in.
 
@@ -69,8 +73,23 @@ shown in.
   on it.
 * **Not covered:** `login/token.php` (mobile app / web service token login)
   and other authentication entry points that do not use the login form.
-* **Locked out?** If the login form cannot be used (for example wrong keys),
-  turn login protection off from the server's command line:
+* **When CaptchaLa cannot be used** (the service cannot be reached from
+  your server, the keys stopped working, or the plan allows no more
+  checks), no widget can be shown. The protected forms then show a notice,
+  and the setting **When CaptchaLa cannot be used** decides what happens:
+  * *Only site administrators can sign in* (default): accounts that are
+    site administrators can sign in with their password alone, so they can
+    fix the settings. Everyone else, and the sign-up and forgotten password
+    forms, wait until CaptchaLa is back.
+  * *Refuse all protected forms*: nobody gets through without a CAPTCHA.
+  * *Allow without CAPTCHA*: the protected forms work unchecked while the
+    problem lasts, so bots are not stopped during that time. Off unless you
+    choose it.
+
+  The plugin re-checks every minute and goes back to normal on its own.
+* **Locked out?** If the login form cannot be used anyway (for example
+  with *Refuse all protected forms*), turn login protection off from the
+  server's command line:
 
   ```sh
   php admin/cli/cfg.php --component=auth_captchala --name=protect_login --set=0
@@ -87,6 +106,7 @@ shown in.
 | `lib.php` | Signup / forgotten password form callbacks. |
 | `classes/captcha.php` | Server token, widget and validation helper. |
 | `settings.php` | Admin settings. |
+| `classes/admin/` | App key and secret settings, checked with CaptchaLa when saved. |
 | `classes/external/test_connection.php` | External function backing the Test connection button. |
 | `classes/privacy/provider.php` | Privacy API: declares the data sent to CaptchaLa (nothing is stored in Moodle). |
 | `lang/en/auth_captchala.php` | English strings. |

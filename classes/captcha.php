@@ -45,8 +45,23 @@ class captcha {
     /** Timeout of each request to CaptchaLa, in seconds. */
     public const HTTP_TIMEOUT = 5;
 
+    /** Seconds a reachability result is reused (see service_available()). */
+    public const PROBE_TTL = 60;
+
+    /** Outage policy: only site administrators may sign in without a CAPTCHA (default). */
+    public const OUTAGE_ADMINS = 'admins';
+
+    /** Outage policy: every protected form is refused. */
+    public const OUTAGE_BLOCK = 'block';
+
+    /** Outage policy: the protected forms work without a CAPTCHA. */
+    public const OUTAGE_OPEN = 'open';
+
     /** @var array|null result of this request's single validation: [error or null] */
     private static $checked = null;
+
+    /** @var bool|null this request's reachability result */
+    private static $available = null;
 
     /**
      * Is form $form ('signup', 'forgot', 'login') protected and are keys set?
@@ -132,6 +147,10 @@ class captcha {
     public static function new_client(string $appkey, string $appsecret): \Captchala\Client {
         $client = new \Captchala\Client($appkey, $appsecret);
         $client->setTransport([self::class, 'http_post']);
+        // Never accept a client-only token (one the browser makes up when it cannot reach
+        // CaptchaLa): it carries nothing the server can check. An outage is handled by the
+        // outage setting instead (see outage_allows()).
+        $client->setRejectClientOnly(true);
         return $client;
     }
 
@@ -183,11 +202,14 @@ class captcha {
         try {
             $issue = $client->issueServerToken($action, null, self::TOKEN_TTL, null, null);
         } catch (\Throwable $e) {
+            self::remember_available(false);
             return null;
         }
         if (!$issue->isOk()) {
+            self::remember_available(false);
             return null;
         }
+        self::remember_available(true);
         $config = get_config('auth_captchala');
         $opts = ['product' => (string)($config->product ?? 'bind') ?: 'bind'];
         $lang = trim((string)($config->lang ?? ''));
@@ -286,7 +308,7 @@ class captcha {
     public static function widget_html(string $action, bool $abovesubmit = false): string {
         $parts = self::widget_parts($action);
         if ($parts === null) {
-            return \html_writer::div(get_string('error_service_unavailable', 'auth_captchala'), 'alert alert-warning');
+            return \html_writer::div(self::unavailable_notice(false), 'alert alert-warning');
         }
         self::require_scripts($parts, $abovesubmit ? self::move_above_submit_js($parts['element_id']) : '');
         return \html_writer::div($parts['markup'], 'auth_captchala-widget');
@@ -332,39 +354,216 @@ class captcha {
      * Validate the request's pass token (at most once per request: the
      * token is single-use). The client IP is not sent.
      *
+     * @param string|null $loginusername the user name (or email) of a login attempt, for the outage policy
      * @return string|null error message, null when valid
      */
-    public static function check(): ?string {
+    public static function check(?string $loginusername = null): ?string {
         if (self::$checked !== null) {
             return self::$checked[0];
         }
-        self::$checked = [self::run_check()];
+        self::$checked = [self::run_check($loginusername)];
         return self::$checked[0];
     }
 
     /**
      * Validate the submitted pass token with CaptchaLa.
      *
+     * A missing or failed token is refused. Only when CaptchaLa cannot be
+     * used at all right now (see service_available()) does the outage
+     * setting decide: by default a site administrator may still sign in.
+     *
+     * @param string|null $loginusername
      * @return string|null error message, null when valid
      */
-    private static function run_check(): ?string {
+    private static function run_check(?string $loginusername): ?string {
         $client = self::client();
         if ($client === null) {
             return null;
         }
         $token = trim((string)optional_param(self::FIELD, '', PARAM_RAW_TRIMMED));
+        $error = null;
         if ($token === '') {
-            return get_string('error_empty', 'auth_captchala');
+            $error = get_string('error_empty', 'auth_captchala');
+        } else {
+            try {
+                $result = $client->validate($token, false, null);
+                if ($result->isValid()) {
+                    return null;
+                }
+                $error = self::error_text($result->getError());
+            } catch (\Throwable $e) {
+                $error = get_string('error_service_unavailable', 'auth_captchala');
+            }
         }
-        try {
-            $result = $client->validate($token, false, null);
-        } catch (\Throwable $e) {
-            return get_string('error_service_unavailable', 'auth_captchala');
+        if (self::service_available()) {
+            return $error;
         }
-        if ($result->isValid()) {
+        if (self::outage_allows($loginusername)) {
             return null;
         }
-        return self::error_text($result->getError());
+        return self::unavailable_notice($loginusername !== null);
+    }
+
+    /**
+     * The configured outage policy.
+     *
+     * @return string one of the OUTAGE_* constants
+     */
+    public static function outage_policy(): string {
+        $policy = (string)(get_config('auth_captchala', 'outage') ?: self::OUTAGE_ADMINS);
+        return in_array($policy, [self::OUTAGE_ADMINS, self::OUTAGE_BLOCK, self::OUTAGE_OPEN], true)
+            ? $policy : self::OUTAGE_ADMINS;
+    }
+
+    /**
+     * While CaptchaLa cannot be used: may this submission go on without a CAPTCHA?
+     *
+     * @param string|null $loginusername user name (or email) of a login attempt, null for other forms
+     * @return bool
+     */
+    private static function outage_allows(?string $loginusername): bool {
+        $policy = self::outage_policy();
+        if ($policy === self::OUTAGE_OPEN) {
+            return true;
+        }
+        // Moodle still checks the password (and its lockout rules) afterwards.
+        return $policy === self::OUTAGE_ADMINS && $loginusername !== null
+            && self::is_site_admin_login($loginusername);
+    }
+
+    /**
+     * Does the login name (user name, or email when login by email is on) belong to a site administrator?
+     *
+     * @param string $loginname
+     * @return bool
+     */
+    public static function is_site_admin_login(string $loginname): bool {
+        global $CFG, $DB;
+        $loginname = trim(\core_text::strtolower($loginname));
+        if ($loginname === '') {
+            return false;
+        }
+        $params = ['mnethostid' => $CFG->mnet_localhost_id];
+        $user = $DB->get_record('user', $params + ['username' => $loginname, 'deleted' => 0], 'id');
+        if (!$user && !empty($CFG->authloginviaemail)) {
+            $select = $DB->sql_equal('email', ':email', false) . ' AND mnethostid = :mnethostid AND deleted = 0';
+            $users = $DB->get_records_select('user', $select, $params + ['email' => $loginname], '', 'id', 0, 2);
+            $user = count($users) === 1 ? reset($users) : false;
+        }
+        return $user && is_siteadmin($user->id);
+    }
+
+    /**
+     * Can CaptchaLa be used right now (a server token can be issued with the
+     * saved keys)? A wrong key, an exhausted plan and an unreachable service
+     * all count as "no". The answer is reused for PROBE_TTL seconds.
+     *
+     * @return bool
+     */
+    public static function service_available(): bool {
+        if (self::$available !== null) {
+            return self::$available;
+        }
+        $cache = self::probe_cache();
+        $cached = $cache ? $cache->get('available') : false;
+        if (is_array($cached) && ($cached[1] ?? 0) > time()) {
+            return self::$available = (bool)$cached[0];
+        }
+        $client = self::client();
+        $ok = false;
+        if ($client !== null) {
+            try {
+                $ok = $client->issueServerToken(\Captchala\Cms\Action::LOGIN, null, 60, 1, null)->isOk();
+            } catch (\Throwable $e) {
+                $ok = false;
+            }
+        }
+        self::remember_available($ok);
+        return $ok;
+    }
+
+    /**
+     * Record whether a server token could be issued just now.
+     *
+     * @param bool $ok
+     */
+    private static function remember_available(bool $ok): void {
+        self::$available = $ok;
+        $cache = self::probe_cache();
+        if ($cache) {
+            $cache->set('available', [$ok, time() + self::PROBE_TTL]);
+        }
+    }
+
+    /**
+     * Drop the remembered reachability result (after the keys are changed).
+     */
+    public static function forget_availability(): void {
+        self::$available = null;
+        $cache = self::probe_cache();
+        if ($cache) {
+            $cache->delete('available');
+        }
+    }
+
+    /**
+     * Application cache for the reachability result, or null when caching is not available.
+     *
+     * @return \cache|null
+     */
+    private static function probe_cache(): ?\cache {
+        try {
+            return \cache::make_from_params(\cache_store::MODE_APPLICATION, 'auth_captchala', 'probe');
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Message shown when CaptchaLa cannot be used, worded for the outage policy.
+     *
+     * @param bool $login for the login form
+     * @return string
+     */
+    public static function unavailable_notice(bool $login): string {
+        $policy = self::outage_policy();
+        if ($policy === self::OUTAGE_OPEN) {
+            return get_string('unavailable_open', 'auth_captchala');
+        }
+        if ($login && $policy === self::OUTAGE_ADMINS) {
+            return get_string('unavailable_login_admins', 'auth_captchala');
+        }
+        return get_string('unavailable_block', 'auth_captchala');
+    }
+
+    /**
+     * Settings validation: can a server token be issued with these keys?
+     * Empty keys (plugin not configured) and an unreachable service are
+     * accepted; keys CaptchaLa rejects are not.
+     *
+     * @param string $appkey
+     * @param string $appsecret
+     * @return true|string true, or the error to show on the setting
+     */
+    public static function validate_keys(string $appkey, string $appsecret) {
+        $appkey = trim($appkey);
+        $appsecret = trim($appsecret);
+        if ($appkey === '' || $appsecret === '') {
+            return true;
+        }
+        self::load_sdk();
+        if (!class_exists(\Captchala\Client::class)) {
+            return true;
+        }
+        try {
+            $issue = self::new_client($appkey, $appsecret)->issueServerToken(\Captchala\Cms\Action::LOGIN, null, 60, 1, null);
+        } catch (\Throwable $e) {
+            return true;
+        }
+        if ($issue->isOk() || $issue->getError() === 'request_failed') {
+            return true;
+        }
+        return get_string('settings_keys_rejected', 'auth_captchala', s((string)($issue->getError() ?: 'unknown_error')));
     }
 
     /**

@@ -99,7 +99,7 @@ class auth_plugin_captchala extends auth_plugin_base {
 
         $username = optional_param('username', null, PARAM_RAW);
         if ($username !== null && data_submitted()) {
-            $error = \auth_captchala\captcha::check();
+            $error = \auth_captchala\captcha::check((string)$username);
             if ($error !== null) {
                 // The login page skips authentication when $errormsg is set
                 // and shows it on the login form.
@@ -109,22 +109,40 @@ class auth_plugin_captchala extends auth_plugin_base {
             return;
         }
 
+        global $PAGE;
         $parts = \auth_captchala\captcha::widget_parts(\Captchala\Cms\Action::LOGIN);
         if ($parts === null) {
+            // No widget can be shown (CaptchaLa unreachable, wrong keys, plan limit):
+            // say so on the form, worded for the outage setting.
+            $notice = \html_writer::div(
+                s(\auth_captchala\captcha::unavailable_notice(true)),
+                'auth_captchala-unavailable alert alert-warning'
+            );
+            $PAGE->requires->js_init_code(self::place_js($notice, 'auth_captchala-unavailable-wrap'), false);
             return;
         }
         // The login form is a template without an extension point: put the
         // widget into it, above the login button, then start it.
-        $place = implode('', [
+        \auth_captchala\captcha::require_scripts($parts, self::place_js($parts['markup'], 'auth_captchala-widget mb-3'));
+    }
+
+    /**
+     * JavaScript that puts $html into the login form, above the login button.
+     *
+     * @param string $html
+     * @param string $class class of the wrapping element
+     * @return string
+     */
+    private static function place_js(string $html, string $class): string {
+        return implode('', [
             '(function(){',
             'var f=document.querySelector("form#login, form.login-form, form[action*=\\"login/index.php\\"]");',
             'if(!f){return;}',
             'var b=f.querySelector("#loginbtn, button[type=submit], input[type=submit]");',
-            'var w=document.createElement("div");w.className="auth_captchala-widget mb-3";',
-            'w.innerHTML=' . json_encode($parts['markup']) . ';',
+            'var w=document.createElement("div");w.className=' . json_encode($class) . ';',
+            'w.innerHTML=' . json_encode($html) . ';',
             'if(b){b.parentNode.insertBefore(w,b);}else{f.appendChild(w);}',
             '})();',
         ]);
-        \auth_captchala\captcha::require_scripts($parts, $place);
     }
 }

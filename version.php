@@ -30,8 +30,8 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'auth_captchala';
-$plugin->version   = 2026112900;     // YYYYMMDDXX.
+$plugin->version   = 2026120200;     // YYYYMMDDXX.
 $plugin->requires  = 2024042200;     // Moodle 4.4.
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '1.0.3';
+$plugin->release   = '1.0.4';
 $plugin->supported = [404, 503];     // 4.4 through 5.3.

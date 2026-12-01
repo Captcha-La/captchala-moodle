@@ -34,7 +34,7 @@ if ($ADMIN->fulltree) {
         get_string('settings_credentials_desc', 'auth_captchala')
     ));
 
-    $settings->add(new admin_setting_configtext(
+    $settings->add(new \auth_captchala\admin\setting_appkey(
         'auth_captchala/app_key',
         get_string('settings_app_key', 'auth_captchala'),
         get_string('settings_app_key_desc', 'auth_captchala'),
@@ -43,7 +43,7 @@ if ($ADMIN->fulltree) {
         60
     ));
 
-    $settings->add(new admin_setting_configpasswordunmask(
+    $settings->add(new \auth_captchala\admin\setting_appsecret(
         'auth_captchala/app_secret',
         get_string('settings_app_secret', 'auth_captchala'),
         get_string('settings_app_secret_desc', 'auth_captchala'),
@@ -106,6 +106,18 @@ if ($ADMIN->fulltree) {
             1
         ));
     }
+
+    $settings->add(new admin_setting_configselect(
+        'auth_captchala/outage',
+        get_string('settings_outage', 'auth_captchala'),
+        get_string('settings_outage_desc', 'auth_captchala'),
+        \auth_captchala\captcha::OUTAGE_ADMINS,
+        [
+            \auth_captchala\captcha::OUTAGE_ADMINS => get_string('settings_outage_admins', 'auth_captchala'),
+            \auth_captchala\captcha::OUTAGE_BLOCK => get_string('settings_outage_block', 'auth_captchala'),
+            \auth_captchala\captcha::OUTAGE_OPEN => get_string('settings_outage_open', 'auth_captchala'),
+        ]
+    ));
 
     $settings->add(new admin_setting_description(
         'auth_captchala/test_connection',
