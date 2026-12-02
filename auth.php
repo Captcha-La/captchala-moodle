@@ -97,7 +97,9 @@ class auth_plugin_captchala extends auth_plugin_base {
             return;
         }
 
-        $username = optional_param('username', null, PARAM_RAW);
+        // Only used to tell whether a site administrator is signing in (outage
+        // setting); Moodle reads and checks the login itself.
+        $username = optional_param('username', null, PARAM_NOTAGS);
         if ($username !== null && data_submitted()) {
             $error = \auth_captchala\captcha::check((string)$username);
             if ($error !== null) {
@@ -110,39 +112,18 @@ class auth_plugin_captchala extends auth_plugin_base {
         }
 
         global $PAGE;
-        $parts = \auth_captchala\captcha::widget_parts(\Captchala\Cms\Action::LOGIN);
-        if ($parts === null) {
+        $widget = \auth_captchala\captcha::widget_config(\Captchala\Cms\Action::LOGIN);
+        if ($widget === null) {
             // No widget can be shown (CaptchaLa unreachable, wrong keys, plan limit):
             // say so on the form, worded for the outage setting.
-            $notice = \html_writer::div(
-                s(\auth_captchala\captcha::unavailable_notice(true)),
-                'auth_captchala-unavailable alert alert-warning'
-            );
-            $PAGE->requires->js_init_code(self::place_js($notice, 'auth_captchala-unavailable-wrap'), false);
+            $PAGE->requires->js_call_amd('auth_captchala/widget', 'notice', [
+                \auth_captchala\captcha::unavailable_notice(true),
+            ]);
             return;
         }
-        // The login form is a template without an extension point: put the
-        // widget into it, above the login button, then start it.
-        \auth_captchala\captcha::require_scripts($parts, self::place_js($parts['markup'], 'auth_captchala-widget mb-3'));
-    }
-
-    /**
-     * JavaScript that puts $html into the login form, above the login button.
-     *
-     * @param string $html
-     * @param string $class class of the wrapping element
-     * @return string
-     */
-    private static function place_js(string $html, string $class): string {
-        return implode('', [
-            '(function(){',
-            'var f=document.querySelector("form#login, form.login-form, form[action*=\\"login/index.php\\"]");',
-            'if(!f){return;}',
-            'var b=f.querySelector("#loginbtn, button[type=submit], input[type=submit]");',
-            'var w=document.createElement("div");w.className=' . json_encode($class) . ';',
-            'w.innerHTML=' . json_encode($html) . ';',
-            'if(b){b.parentNode.insertBefore(w,b);}else{f.appendChild(w);}',
-            '})();',
-        ]);
+        // The login form is a template without an extension point: the AMD
+        // module creates the widget above the login button.
+        $widget['place'] = 'login';
+        \auth_captchala\captcha::start_widget($widget);
     }
 }

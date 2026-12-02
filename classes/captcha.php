@@ -188,13 +188,12 @@ class captcha {
     }
 
     /**
-     * Issue a server token and build the widget parts for $action.
+     * Issue a server token and build the widget's configuration for $action.
      *
      * @param string $action CaptchaLa action
-     * @param string $bindto CSS selector of the submit button ('' = auto)
-     * @return array|null Widget::renderParts() result, null when the token could not be issued
+     * @return array|null configuration for the auth_captchala/widget AMD module, null when the token could not be issued
      */
-    public static function widget_parts(string $action, string $bindto = ''): ?array {
+    public static function widget_config(string $action): ?array {
         $client = self::client();
         if ($client === null) {
             return null;
@@ -211,22 +210,23 @@ class captcha {
         }
         self::remember_available(true);
         $config = get_config('auth_captchala');
-        $opts = ['product' => (string)($config->product ?? 'bind') ?: 'bind'];
+        $product = (string)($config->product ?? 'bind');
+        if (!in_array($product, ['bind', 'popup', 'float', 'embed'], true)) {
+            $product = 'bind';
+        }
         $lang = trim((string)($config->lang ?? ''));
         if ($lang === '' || $lang === 'auto') {
             $lang = self::bcp47(current_language());
         }
-        if ($lang !== '') {
-            $opts['lang'] = $lang;
-        }
-        if ($bindto !== '') {
-            $opts['bind_to'] = $bindto;
-        }
-        $opts['uniq'] = substr(bin2hex(random_bytes(6)), 0, 12);
-        $parts = Widget::renderParts(trim((string)$config->app_key), (string)$issue->getToken(), $action, $opts);
-        $parts['element_id'] = 'captchala-' . $opts['uniq'];
-        $parts['product'] = $opts['product'];
-        return $parts;
+        return [
+            'elementid' => 'captchala-' . bin2hex(random_bytes(6)),
+            'appkey' => trim((string)$config->app_key),
+            'servertoken' => (string)$issue->getToken(),
+            'action' => $action,
+            'product' => $product,
+            'lang' => preg_replace('/[^A-Za-z-]/', '', $lang),
+            'place' => '',
+        ];
     }
 
     /**
@@ -245,73 +245,32 @@ class captcha {
     }
 
     /**
-     * Queue the widget's scripts on $PAGE.
+     * Load the CaptchaLa loader and start the widget (auth_captchala/widget AMD module).
      *
-     * @param array $parts widget_parts() result
-     * @param string $placejs optional JavaScript run first (puts the markup into the page)
+     * @param array $widget widget_config() result
      */
-    public static function require_scripts(array $parts, string $placejs = ''): void {
+    public static function start_widget(array $widget): void {
         global $PAGE;
-        $PAGE->requires->js(new \moodle_url($parts['loader_url']));
-        $relay = $parts['product'] === 'bind' ? self::submit_relay_js($parts['element_id']) : '';
-        $PAGE->requires->js_init_code($placejs . $parts['inline_script'] . $relay, false);
+        $PAGE->requires->js(new \moodle_url(Widget::LOADER_URL));
+        $PAGE->requires->js_call_amd('auth_captchala/widget', 'init', [$widget]);
     }
 
     /**
-     * JavaScript for forms with more than one submit button (for example the
-     * forgotten password form of Moodle 4.x, which searches by username or by
-     * email address). The widget is bound to one button; a click on another
-     * one is routed through the bound button so the challenge runs, and the
-     * clicked button's name and value are sent with the form. Cancel buttons
-     * submit as usual (Moodle does not validate a cancelled form).
-     *
-     * @param string $elementid id of the widget element
-     * @return string
-     */
-    private static function submit_relay_js(string $elementid): string {
-        return implode('', [
-            '(function(){',
-            'var el=document.getElementById(' . json_encode($elementid) . ');',
-            'var form=el&&el.closest?el.closest("form"):null;if(!form){return;}',
-            'var isSubmit=function(b){return !el.contains(b)&&b.matches(',
-            '"button[type=submit],input[type=submit],button:not([type])");};',
-            'var all=Array.prototype.filter.call(form.querySelectorAll("button,input"),isSubmit);',
-            'if(all.length<2){return;}',
-            'var main=null;["button[type=submit]","input[type=submit]","button:not([type])"].some(function(sel){',
-            'main=Array.prototype.filter.call(form.querySelectorAll(sel),isSubmit)[0]||null;return !!main;});',
-            'var relay=false;',
-            'form.addEventListener("click",function(e){',
-            'var b=e.target&&e.target.closest?e.target.closest("button,input"):null;',
-            'if(!b||all.indexOf(b)<0){return;}',
-            'if(relay){relay=false;return;}',
-            'if(b.name==="cancel"||b.hasAttribute("data-skip-validation")||b.hasAttribute("formnovalidate")){return;}',
-            'var h=form.querySelector("input[data-captchala-submitter]");',
-            'if(!h){h=document.createElement("input");h.type="hidden";',
-            'h.setAttribute("data-captchala-submitter","1");form.appendChild(h);}',
-            'if(b.name){h.name=b.name;h.value=b.value||"";}else{h.removeAttribute("name");}',
-            'if(b!==main){e.preventDefault();e.stopImmediatePropagation();relay=true;main.click();}',
-            '},true);',
-            '})();',
-        ]);
-    }
-
-    /**
-     * Widget markup for a Moodle form (scripts are queued on $PAGE), or a notice.
-     *
-     * The markup is wrapped in a full-width block so the widget is as wide
-     * as the form fields instead of shrinking to its content.
+     * Widget for a Moodle form (its script is queued on $PAGE), or a notice.
      *
      * @param string $action
      * @param bool $abovesubmit move the widget's form row to just above the submit button
-     * @return string
+     * @return string HTML
      */
     public static function widget_html(string $action, bool $abovesubmit = false): string {
-        $parts = self::widget_parts($action);
-        if ($parts === null) {
-            return \html_writer::div(self::unavailable_notice(false), 'alert alert-warning');
+        global $OUTPUT;
+        $widget = self::widget_config($action);
+        if ($widget === null) {
+            return $OUTPUT->notification(self::unavailable_notice(false), \core\output\notification::NOTIFY_WARNING, false);
         }
-        self::require_scripts($parts, $abovesubmit ? self::move_above_submit_js($parts['element_id']) : '');
-        return \html_writer::div($parts['markup'], 'auth_captchala-widget');
+        $widget['place'] = $abovesubmit ? 'abovesubmit' : '';
+        self::start_widget($widget);
+        return $OUTPUT->render_from_template('auth_captchala/widget', ['elementid' => $widget['elementid']]);
     }
 
     /**
@@ -326,28 +285,6 @@ class captcha {
         $element = $mform->addElement('static', 'captchala_widget', '', self::widget_html($action, $abovesubmit));
         // The class goes on the row and on the static box; styles.css makes the box full width.
         $element->updateAttributes(['class' => 'auth_captchala-row']);
-    }
-
-    /**
-     * JavaScript that moves the widget's form row to just above the row of
-     * the form's submit button (for forms whose extension point comes before
-     * the fields).
-     *
-     * @param string $elementid id of the widget element
-     * @return string
-     */
-    private static function move_above_submit_js(string $elementid): string {
-        return implode('', [
-            '(function(){',
-            'var el=document.getElementById(' . json_encode($elementid) . ');',
-            'var form=el&&el.closest?el.closest("form"):null;if(!form){return;}',
-            'var row=el.closest(".fitem")||el.closest(".form-group");',
-            'var btn=form.querySelector("input[type=submit]:not([name=cancel]),button[type=submit]:not([name=cancel])");',
-            'var target=btn?(btn.closest(".fitem")||btn.closest(".form-group")):null;',
-            'if(!row||!target||row===target||row.contains(target)){return;}',
-            'target.parentNode.insertBefore(row,target);',
-            '})();',
-        ]);
     }
 
     /**
@@ -380,7 +317,8 @@ class captcha {
         if ($client === null) {
             return null;
         }
-        $token = trim((string)optional_param(self::FIELD, '', PARAM_RAW_TRIMMED));
+        // Pass tokens are letters, digits, '_' and '-': anything else is not a token.
+        $token = trim((string)optional_param(self::FIELD, '', PARAM_ALPHANUMEXT));
         $error = null;
         if ($token === '') {
             $error = get_string('error_empty', 'auth_captchala');

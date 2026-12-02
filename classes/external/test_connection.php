@@ -47,8 +47,8 @@ class test_connection extends external_api {
      */
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
-            'appkey'    => new external_value(PARAM_TEXT, 'CaptchaLa App Key'),
-            'appsecret' => new external_value(PARAM_RAW_TRIMMED, 'CaptchaLa App Secret'),
+            'appkey'    => new external_value(PARAM_ALPHANUMEXT, 'CaptchaLa App Key'),
+            'appsecret' => new external_value(PARAM_ALPHANUMEXT, 'CaptchaLa App Secret'),
         ]);
     }
 

@@ -64,7 +64,8 @@ class setting_appsecret extends \admin_setting_configpasswordunmask {
      * @return string
      */
     public static function submitted_or_saved(string $name): string {
-        $submitted = optional_param('s_auth_captchala_' . $name, null, PARAM_RAW_TRIMMED);
+        // App keys and secrets are letters, digits, '_' and '-'.
+        $submitted = optional_param('s_auth_captchala_' . $name, null, PARAM_ALPHANUMEXT);
         if ($submitted !== null) {
             return (string)$submitted;
         }

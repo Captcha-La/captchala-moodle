@@ -104,7 +104,9 @@ shown in.
 | `version.php` | Plugin metadata Moodle reads at install. |
 | `auth.php` | `auth_plugin_captchala` — login form check (`loginpage_hook`). |
 | `lib.php` | Signup / forgotten password form callbacks. |
-| `classes/captcha.php` | Server token, widget and validation helper. |
+| `classes/captcha.php` | Server token, widget configuration and validation helper. |
+| `amd/src/widget.js` | AMD module that starts the widget (and places it on the login form). |
+| `templates/widget.mustache` | Widget element on the sign-up and forgotten password forms. |
 | `settings.php` | Admin settings. |
 | `classes/admin/` | App key and secret settings, checked with CaptchaLa when saved. |
 | `classes/external/test_connection.php` | External function backing the Test connection button. |

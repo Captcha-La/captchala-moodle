@@ -9,3 +9,8 @@
     display: block;
     width: 100%;
 }
+
+/* Space between the widget and the submit button below it. */
+.auth_captchala-box {
+    margin: 0 0 16px;
+}
